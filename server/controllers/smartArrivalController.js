@@ -18,16 +18,39 @@ async function getGoogleTravelTime(originLat, originLng, destLat, destLng) {
   if (!apiKey) return null;
 
   try {
-    const url = `https://maps.googleapis.com/maps/api/distancematrix/json?origins=${originLat},${originLng}&destinations=${destLat},${destLng}&departure_time=now&key=${apiKey}`;
-    const res = await fetch(url);
+    const body = {
+      origin: { location: { latLng: { latitude: originLat, longitude: originLng } } },
+      destination: { location: { latLng: { latitude: destLat, longitude: destLng } } },
+      travelMode: 'DRIVE',
+      departureTime: new Date().toISOString(),
+      computeAlternativeRoutes: false,
+      languageCode: 'en-US',
+      units: 'METRIC',
+    };
+
+    const res = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask': 'routes.duration,routes.distanceMeters',
+      },
+      body: JSON.stringify(body),
+    });
+
+    if (!res.ok) return null;
+
     const data = await res.json();
-    if (data.rows?.[0]?.elements?.[0]?.duration_in_traffic) {
-      return Math.ceil(data.rows[0].elements[0].duration_in_traffic.value / 60);
+    const route = data.routes?.[0];
+    if (!route) return null;
+
+    if (route.duration) {
+      const durationSec = parseInt(route.duration.replace('s', ''), 10);
+      return Math.ceil(durationSec / 60);
     }
-    if (data.rows?.[0]?.elements?.[0]?.duration) {
-      return Math.ceil(data.rows[0].elements[0].duration.value / 60);
-    }
-  } catch {}
+  } catch (err) {
+    console.error('Google Routes API travel time failed:', err.message);
+  }
   return null;
 }
 
@@ -70,6 +93,7 @@ exports.getRecommendation = async (req, res, next) => {
     const estimatedWaitTime = estimateWaitMinutes(peopleAhead, business);
 
     let travelTimeMin = null;
+    let distanceMeters = null;
     const busLat = business.location?.coordinates?.[1];
     const busLng = business.location?.coordinates?.[0];
     const hasBusinessLocation = !!(
@@ -78,14 +102,20 @@ exports.getRecommendation = async (req, res, next) => {
 
     if (lat && lng && hasBusinessLocation) {
       const distanceKm = haversineDistance(parseFloat(lat), parseFloat(lng), busLat, busLng);
+      distanceMeters = Math.round(distanceKm * 1000);
 
-      const googleTime = await getGoogleTravelTime(
+      const googleResult = await getGoogleTravelTime(
         parseFloat(lat), parseFloat(lng), busLat, busLng
       );
 
-      travelTimeMin = googleTime || estimateTravelTime(distanceKm);
+      if (googleResult !== null) {
+        travelTimeMin = googleResult;
+      } else {
+        travelTimeMin = estimateTravelTime(distanceKm);
+      }
     } else {
       travelTimeMin = null;
+      distanceMeters = null;
     }
 
     const now = new Date();
@@ -126,6 +156,7 @@ exports.getRecommendation = async (req, res, next) => {
       currentToken: currentToken?.tokenNumber || null,
       estimatedWaitTime,
       travelTimeMin,
+      distanceMeters,
       leaveInMinutes,
       recommendation,
       message,
@@ -134,6 +165,7 @@ exports.getRecommendation = async (req, res, next) => {
       avgServiceTime: Number(business.avgServiceTime) > 0 ? business.avgServiceTime : null,
       hasLocation: !!(lat && lng && hasBusinessLocation),
       hasBusinessLocation,
+      businessLocation: hasBusinessLocation ? { lat: busLat, lng: busLng } : null,
       hasGoogleMaps: !!process.env.GOOGLE_MAPS_API_KEY,
     });
   } catch (error) {

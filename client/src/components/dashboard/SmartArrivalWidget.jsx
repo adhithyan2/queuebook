@@ -1,15 +1,23 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { smartArrivalAPI } from '../../services/api';
+import { smartArrivalAPI, mapsAPI } from '../../services/api';
 import { useSocket } from '../../context/SocketContext';
+import GoogleMap from '../maps/GoogleMap';
 import {
   HiOutlineClock, HiOutlineUsers, HiOutlineLocationMarker, HiOutlineArrowRight,
   HiOutlineCheckCircle, HiOutlineExclamationCircle, HiOutlineSparkles,
 } from 'react-icons/hi';
+import { HiOutlineArrowPath } from 'react-icons/hi2';
 
 function formatTime(iso) {
   if (!iso) return '--:--';
   return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function formatDistance(meters) {
+  if (meters === null || meters === undefined) return null;
+  if (meters < 1000) return `${meters} m`;
+  return `${(meters / 1000).toFixed(1)} km`;
 }
 
 function formatCountdown(totalSeconds) {
@@ -25,7 +33,11 @@ export default function SmartArrivalWidget() {
   const [loading, setLoading] = useState(true);
   const [userLocation, setUserLocation] = useState(null);
   const [countdown, setCountdown] = useState(null);
+  const [routeData, setRouteData] = useState(null);
+  const [routeLoading, setRouteLoading] = useState(false);
+  const [routeError, setRouteError] = useState(false);
   const leaveByRef = useRef(null);
+  const routeCacheRef = useRef({});
 
   const fetchRecommendation = useCallback(() => {
     const params = {};
@@ -47,6 +59,31 @@ export default function SmartArrivalWidget() {
       .finally(() => setLoading(false));
   }, [userLocation]);
 
+  const fetchRoute = useCallback(async (originLat, originLng, destLat, destLng) => {
+    const cacheKey = `${originLat.toFixed(4)},${originLng.toFixed(4)},${destLat.toFixed(4)},${destLng.toFixed(4)}`;
+    if (routeCacheRef.current[cacheKey]) {
+      setRouteData(routeCacheRef.current[cacheKey]);
+      return;
+    }
+
+    setRouteLoading(true);
+    setRouteError(false);
+    try {
+      const res = await mapsAPI.getRoute({
+        originLat, originLng, destLat, destLng,
+      });
+      const result = res.data;
+      routeCacheRef.current[cacheKey] = result;
+      setRouteData(result);
+    } catch (err) {
+      console.error('Route fetch failed:', err);
+      setRouteError(true);
+      setRouteData(null);
+    } finally {
+      setRouteLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
@@ -59,7 +96,7 @@ export default function SmartArrivalWidget() {
 
   useEffect(() => {
     fetchRecommendation();
-    const interval = setInterval(fetchRecommendation, 15000);
+    const interval = setInterval(fetchRecommendation, 30000);
     return () => clearInterval(interval);
   }, [fetchRecommendation]);
 
@@ -80,6 +117,18 @@ export default function SmartArrivalWidget() {
     const interval = setInterval(tick, 1000);
     return () => clearInterval(interval);
   }, [data?.active, data?.leaveInMinutes]);
+
+  useEffect(() => {
+    if (!data?.active || !data.hasBusinessLocation || !data.businessLocation) {
+      setRouteData(null);
+      return;
+    }
+    if (userLocation && userLocation.lat && userLocation.lng) {
+      fetchRoute(userLocation.lat, userLocation.lng, data.businessLocation.lat, data.businessLocation.lng);
+    } else {
+      setRouteData(null);
+    }
+  }, [data?.active, data?.businessLocation, data?.hasBusinessLocation, userLocation, fetchRoute]);
 
   if (loading) {
     return (
@@ -122,8 +171,11 @@ export default function SmartArrivalWidget() {
     </motion.div>
   );
 
-  const isGoogleMaps = data.hasGoogleMaps;
   const hasLocation = data.hasLocation;
+  const hasBizLocation = data.hasBusinessLocation;
+  const googleTravelTime = routeData?.travelTimeMin ?? data.travelTimeMin;
+  const googleDistance = routeData?.distanceMeters ?? data.distanceMeters;
+  const polyline = routeData?.polyline || null;
 
   const statusConfig = {
     leave_now: {
@@ -132,7 +184,7 @@ export default function SmartArrivalWidget() {
       icon: HiOutlineExclamationCircle,
       iconColor: 'text-red-500',
       badge: 'bg-red-100 text-red-700',
-      badgeText: 'Leave Now!',
+      badgeText: 'Go Now!',
       progressColor: 'bg-red-500',
       message: data.message,
     },
@@ -142,7 +194,7 @@ export default function SmartArrivalWidget() {
       icon: HiOutlineExclamationCircle,
       iconColor: 'text-amber-500',
       badge: 'bg-amber-100 text-amber-700',
-      badgeText: 'Get Ready!',
+      badgeText: 'Leave Soon',
       progressColor: 'bg-amber-500',
       message: data.message,
     },
@@ -152,7 +204,7 @@ export default function SmartArrivalWidget() {
       icon: HiOutlineCheckCircle,
       iconColor: 'text-emerald-500',
       badge: 'bg-emerald-100 text-emerald-700',
-      badgeText: 'Relax',
+      badgeText: 'You have time',
       progressColor: 'bg-emerald-500',
       message: data.message,
     },
@@ -165,9 +217,32 @@ export default function SmartArrivalWidget() {
     ? Math.min(100, Math.max(0, ((data.estimatedWaitTime - data.leaveInMinutes) / Math.max(data.estimatedWaitTime, 1)) * 100))
     : 0;
 
-  const navUrl = hasLocation
-    ? `https://www.google.com/maps/dir/?api=1&destination=${data.businessName}`
-    : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(data.businessName + ' ' + (data.businessAddress || ''))}`;
+  const destLabel = data.businessLocation
+    ? `${data.businessLocation.lat},${data.businessLocation.lng}`
+    : encodeURIComponent(data.businessName + ' ' + (data.businessAddress || ''));
+  const navUrl = hasLocation && hasBizLocation
+    ? `https://www.google.com/maps/dir/?api=1&origin=${userLocation.lat},${userLocation.lng}&destination=${destLabel}&travelmode=driving`
+    : `https://www.google.com/maps/search/?api=1&query=${destLabel}`;
+
+  const mapCenter = hasBizLocation
+    ? { lat: data.businessLocation.lat, lng: data.businessLocation.lng }
+    : null;
+
+  const mapMarkers = [];
+  if (hasBizLocation) {
+    mapMarkers.push({
+      position: { lat: data.businessLocation.lat, lng: data.businessLocation.lng },
+      title: data.businessName,
+      infoWindow: `<div style="font-size:13px"><b>${data.businessName}</b><br/>${data.businessAddress || ''}</div>`,
+    });
+  }
+  if (hasLocation && userLocation) {
+    mapMarkers.push({
+      position: { lat: userLocation.lat, lng: userLocation.lng },
+      title: 'Your location',
+      icon: { url: 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><circle cx="10" cy="10" r="8" fill="#3B82F6" stroke="white" stroke-width="3"/></svg>') },
+    });
+  }
 
   return (
     <motion.div
@@ -190,6 +265,57 @@ export default function SmartArrivalWidget() {
         </span>
       </div>
 
+      {mapCenter && (
+        <div className="mb-6 rounded-xl overflow-hidden">
+          <GoogleMap
+            center={mapCenter}
+            markers={mapMarkers}
+            polyline={polyline}
+            height="180px"
+            zoom={13}
+          />
+          {routeLoading && (
+            <div className="flex items-center gap-2 px-3 py-1.5 bg-white/60 dark:bg-zinc-800/60 text-[11px] text-zinc-400">
+              <HiOutlineArrowPath className="w-3 h-3 animate-spin" />
+              Calculating route...
+            </div>
+          )}
+          {googleDistance !== null && googleDistance !== undefined && (
+            <div className="flex items-center justify-between px-3 py-1.5 bg-white/60 dark:bg-zinc-800/60 text-[11px] text-zinc-500 dark:text-zinc-400">
+              <span>{formatDistance(googleDistance)} via {routeData?.source === 'google_routes' ? 'Google Routes' : 'estimated'}</span>
+              {googleTravelTime !== null && <span>~{googleTravelTime} min drive</span>}
+            </div>
+          )}
+        </div>
+      )}
+
+      {!mapCenter && hasLocation && (
+        <div className="mb-4 bg-amber-50 dark:bg-amber-500/10 border border-amber-100 dark:border-amber-500/20 rounded-xl p-3">
+          <div className="flex items-center gap-2">
+            <HiOutlineLocationMarker className="w-4 h-4 text-amber-500 flex-shrink-0" />
+            <p className="text-xs text-amber-600 dark:text-amber-400">Business hasn't set its location on the map yet.</p>
+          </div>
+        </div>
+      )}
+
+      {!hasLocation && hasBizLocation && (
+        <div className="mb-4 bg-blue-50 dark:bg-blue-500/10 border border-blue-100 dark:border-blue-500/20 rounded-xl p-3">
+          <div className="flex items-center gap-2">
+            <HiOutlineLocationMarker className="w-4 h-4 text-blue-500 flex-shrink-0" />
+            <p className="text-xs text-blue-600 dark:text-blue-400">Enable location for live travel time and route.</p>
+          </div>
+        </div>
+      )}
+
+      {routeError && (
+        <div className="mb-4 bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-700 rounded-xl p-3">
+          <div className="flex items-center gap-2">
+            <HiOutlineExclamationCircle className="w-4 h-4 text-zinc-400 flex-shrink-0" />
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">Travel time unavailable — route calculation failed. Check your connection.</p>
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
         <div className="bg-white/60 dark:bg-zinc-800/60 backdrop-blur-sm rounded-xl p-3.5 text-center">
           <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">Queue No.</p>
@@ -206,7 +332,7 @@ export default function SmartArrivalWidget() {
         <div className="bg-white/60 dark:bg-zinc-800/60 backdrop-blur-sm rounded-xl p-3.5 text-center">
           <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">Travel Time</p>
           <p className="text-xl font-bold text-blue-600">
-            {data.travelTimeMin !== null ? `${data.travelTimeMin}m` : '—'}
+            {googleTravelTime !== null ? `${googleTravelTime}m` : routeError ? '—' : hasLocation ? '...' : '—'}
           </p>
         </div>
       </div>
@@ -264,33 +390,6 @@ export default function SmartArrivalWidget() {
           )}
         </div>
       </div>
-
-      {!data.hasBusinessLocation && (
-        <div className="bg-amber-50 dark:bg-amber-500/10 border border-amber-100 dark:border-amber-500/20 rounded-xl p-3 mb-4">
-          <div className="flex items-center gap-2">
-            <HiOutlineLocationMarker className="w-4 h-4 text-amber-500 flex-shrink-0" />
-            <p className="text-xs text-amber-600 dark:text-amber-400">This business hasn't set its location yet, so live travel time is unavailable.</p>
-          </div>
-        </div>
-      )}
-
-      {data.hasBusinessLocation && !hasLocation && (
-        <div className="bg-blue-50 dark:bg-blue-500/10 border border-blue-100 dark:border-blue-500/20 rounded-xl p-3 mb-4">
-          <div className="flex items-center gap-2">
-            <HiOutlineLocationMarker className="w-4 h-4 text-blue-500 flex-shrink-0" />
-            <p className="text-xs text-blue-600 dark:text-blue-400">Enable location for accurate travel time estimation.</p>
-          </div>
-        </div>
-      )}
-
-      {hasLocation && !isGoogleMaps && (
-        <div className="bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-700 rounded-xl p-3 mb-4">
-          <div className="flex items-center gap-2">
-            <HiOutlineLocationMarker className="w-4 h-4 text-zinc-400 dark:text-zinc-500 flex-shrink-0" />
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">Using estimated travel time. Add Google Maps API key for live traffic data.</p>
-          </div>
-        </div>
-      )}
 
       <a
         href={navUrl}

@@ -83,6 +83,10 @@ export const smartArrivalAPI = {
   getRecommendation: (params) => API.get('/smart-arrival/recommendation', { params }),
 };
 
+export const mapsAPI = {
+  getRoute: (params) => API.get('/maps/route', { params }),
+};
+
 export const notificationAPI = {
   getAll: () => API.get('/notifications'),
   getMessageLogs: () => API.get('/notifications/logs'),

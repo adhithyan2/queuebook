@@ -1,9 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { MapContainer, TileLayer, Marker, Popup, Circle, useMap } from 'react-leaflet';
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
+import GoogleMap from '../../components/maps/GoogleMap';
 import {
   HiOutlineMapPin, HiOutlineStar, HiOutlineUsers, HiOutlineClock,
   HiOutlineCheckCircle, HiOutlineXCircle, HiOutlineSparkles,
@@ -20,59 +18,14 @@ import { CrowdLevelBadge } from '../../components/crowd/CrowdTiming';
 const ACCENT = '#6D5EF7';
 const categories = ['All', 'Hospital', 'Clinic', 'Salon', 'Restaurant', 'Office', 'Laboratory'];
 
-const purpleIcon = (active) => L.divIcon({
-  className: '',
-  html: `<div style="
-    width: 34px; height: 34px; border-radius: 50% 50% 50% 0;
-    transform: rotate(-45deg);
-    background: ${active ? '#7C3AED' : '#6D5EF7'};
-    border: 2.5px solid #ffffff;
-    box-shadow: 0 6px 18px rgba(109, 94, 247, 0.45);
-    display: flex; align-items: center; justify-content: center;
-  "><div style="
-    width: 12px; height: 12px; border-radius: 50%;
-    background: #ffffff; transform: rotate(45deg);
-  "></div></div>`,
-  iconSize: [34, 34],
-  iconAnchor: [17, 34],
-  popupAnchor: [0, -34],
-});
-
-const userIcon = L.divIcon({
-  className: '',
-  html: `<div style="
-    width: 18px; height: 18px; border-radius: 50%;
-    background: #3B82F6; border: 3px solid #ffffff;
-    box-shadow: 0 4px 12px rgba(59, 130, 246, 0.6);
-  "></div>`,
-  iconSize: [18, 18],
-  iconAnchor: [9, 9],
-});
-
-function MapController({ center, selectedBusiness, userLocation }) {
-  const map = useMap();
-  useEffect(() => {
-    if (selectedBusiness?.location?.coordinates) {
-      map.flyTo([selectedBusiness.location.coordinates[1], selectedBusiness.location.coordinates[0]], 14, { duration: 0.8 });
-    } else if (userLocation) {
-      map.flyTo([userLocation.lat, userLocation.lng], 13, { duration: 0.8 });
-    } else if (center) {
-      map.setView(center, 12);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedBusiness?._id]);
-  return null;
-}
-
 function formatDistance(km) {
   if (km === null || km === undefined) return '—';
   if (km < 1) return `${Math.round(km * 1000)} m`;
   return `${km.toFixed(1)} km`;
 }
 
-function ServiceCard({ business, isBest, onSelect }) {
+function ServiceCard({ business, isBest, isSelected, onSelect }) {
   const navigate = useNavigate();
-  const coordsValid = business.location?.coordinates?.some((c) => c !== 0);
   const isOpen = business.isOpen;
 
   return (
@@ -80,9 +33,13 @@ function ServiceCard({ business, isBest, onSelect }) {
       layout
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
-      onClick={() => coordsValid && onSelect(business)}
+      onClick={() => onSelect(business)}
       className={`bg-white rounded-[20px] p-5 shadow-[0_2px_16px_rgba(15,23,42,0.06)] border transition-all duration-200 cursor-pointer hover:shadow-[0_10px_36px_rgba(109,94,247,0.14)] hover:-translate-y-0.5 ${
-        isBest ? 'border-[#6D5EF7]/60 ring-1 ring-[#6D5EF7]/40' : 'border-zinc-100'
+        isSelected
+          ? 'border-[#6D5EF7]/60 ring-1 ring-[#6D5EF7]/40'
+          : isBest
+            ? 'border-[#6D5EF7]/40'
+            : 'border-zinc-100'
       }`}
     >
       {isBest && (
@@ -528,60 +485,37 @@ export default function ExplorePage() {
               </div>
             </div>
           )}
-          <MapContainer
+          <GoogleMap
             center={center}
+            markers={[
+              ...(userLocation ? [{
+                position: { lat: userLocation.lat, lng: userLocation.lng },
+                title: 'Your location',
+                icon: { url: 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><circle cx="10" cy="10" r="8" fill="#3B82F6" stroke="white" stroke-width="3"/></svg>') },
+              }] : []),
+              ...mapBusinesses
+                .filter((b) => b.location?.coordinates?.some((c) => c !== 0))
+                .map((b) => {
+                  const [lng, lat] = b.location.coordinates;
+                  const isBest = recommendation?.business?._id === b._id;
+                  return {
+                    position: { lat, lng },
+                    title: b.name,
+                    infoWindow: `<div style="min-width:160px;font-size:13px"><b>${b.name}</b><br/>${b.category} · ${formatDistance(b.distanceKm)}<br/>${b.liveQueue.waiting} waiting · ~${b.liveQueue.estimatedWaitTime} min</div>`,
+                  };
+                }),
+            ]}
+            height="420px"
             zoom={12}
-            scrollWheelZoom
-            className="h-full w-full"
-          >
-            <TileLayer
-              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-            />
-            {userLocation && (
-              <>
-                <Circle
-                  center={[userLocation.lat, userLocation.lng]}
-                  radius={800}
-                  pathOptions={{ color: '#3B82F6', fillColor: '#3B82F6', fillOpacity: 0.08, weight: 1.5 }}
-                />
-                <Marker position={[userLocation.lat, userLocation.lng]} icon={userIcon}>
-                  <Popup>You are here</Popup>
-                </Marker>
-              </>
-            )}
-            {mapBusinesses
-              .filter((b) => b.location?.coordinates?.some((c) => c !== 0))
-              .map((b) => {
-                const [lng, lat] = b.location.coordinates;
-                const isBest = recommendation?.business?._id === b._id;
-                return (
-                  <Marker
-                    key={b._id}
-                    position={[lat, lng]}
-                    icon={purpleIcon(!!isBest)}
-                    eventHandlers={{ click: () => handleSelect(b) }}
-                  >
-                    <Popup>
-                      <div style={{ minWidth: 180 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, color: '#18181b' }}>
-                          {b.name}
-                          <VerifiedBadge className="text-[#6D5EF7]" />
-                        </div>
-                        <div style={{ fontSize: 12, color: '#71717a', textTransform: 'capitalize', margin: '2px 0 6px' }}>
-                          {b.category} · {formatDistance(b.distanceKm)}
-                        </div>
-                        <div style={{ fontSize: 12, color: '#52525b', lineHeight: 1.7 }}>
-                          {b.liveQueue.waiting} waiting · ~{b.liveQueue.estimatedWaitTime} min · now serving{' '}
-                          <b>{b.liveQueue.currentToken ? `Q${String(b.liveQueue.currentToken).padStart(3, '0')}` : '—'}</b>
-                        </div>
-                      </div>
-                    </Popup>
-                  </Marker>
-                );
-              })}
-            <MapController center={center} selectedBusiness={selectedBusiness} userLocation={userLocation} />
-          </MapContainer>
+            onMarkerClick={(m) => {
+              const biz = mapBusinesses.find((b) => {
+                if (!b.location?.coordinates?.some((c) => c !== 0)) return false;
+                return Math.abs(b.location.coordinates[1] - m.position.lat) < 0.0001
+                  && Math.abs(b.location.coordinates[0] - m.position.lng) < 0.0001;
+              });
+              if (biz) handleSelect(biz);
+            }}
+          />
         </div>
       </div>
 
@@ -639,6 +573,7 @@ export default function ExplorePage() {
               key={business._id}
               business={business}
               isBest={recommendation?.business?._id === business._id}
+              isSelected={selectedBusiness?._id === business._id}
               onSelect={handleSelect}
             />
           ))}

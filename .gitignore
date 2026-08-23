@@ -4,3 +4,23 @@ resources.arsc
 # OS
 .DS_Store
 Thumbs.db
+
+# Environment files (NEVER commit secrets)
+.env
+.env.*
+!.env.example
+server/.env
+server/.env.*
+!server/.env.example
+client/.env
+client/.env.*
+!client/.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Uploads
+server/uploads/
+
+# VAPID keys
+server/.vapid-keys.json
