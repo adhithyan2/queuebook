@@ -171,7 +171,8 @@ const BookPage = () => {
   const groupSlots = () => {
     const groups = { Morning: [], Afternoon: [], Evening: [] };
     for (const slot of slots) {
-      const hour = parseInt(slot.split(':')[0], 10);
+      const timeStr = typeof slot === 'string' ? slot : slot.time;
+      const hour = parseInt(timeStr.split(':')[0], 10);
       if (hour < 12) groups.Morning.push(slot);
       else if (hour < 16) groups.Afternoon.push(slot);
       else groups.Evening.push(slot);
@@ -378,19 +379,26 @@ const BookPage = () => {
                   <div key={period}>
                     <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2">{period}</p>
                     <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-                      {list.map((time) => (
-                        <button
-                          key={time}
-                          onClick={() => setSelectedTime(time)}
-                          className={`h-12 text-xs font-medium rounded-xl transition-all ${
-                            selectedTime === time
-                              ? 'bg-gradient-to-r from-primary to-indigo-500 text-white shadow-lg shadow-primary/25'
-                              : 'bg-zinc-50 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700'
-                          }`}
-                        >
-                          {time}
-                        </button>
-                      ))}
+                      {list.map((slot) => {
+                        const timeStr = typeof slot === 'string' ? slot : slot.time;
+                        const available = typeof slot === 'string' ? true : slot.available;
+                        return (
+                          <button
+                            key={timeStr}
+                            disabled={!available}
+                            onClick={() => setSelectedTime(timeStr)}
+                            className={`h-12 text-xs font-medium rounded-xl transition-all ${
+                              !available
+                                ? 'bg-zinc-100 dark:bg-zinc-800/50 text-zinc-300 dark:text-zinc-600 cursor-not-allowed line-through'
+                                : selectedTime === timeStr
+                                  ? 'bg-gradient-to-r from-primary to-indigo-500 text-white shadow-lg shadow-primary/25'
+                                  : 'bg-zinc-50 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700'
+                            }`}
+                          >
+                            {timeStr}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 ))}
