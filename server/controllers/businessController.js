@@ -2,7 +2,8 @@ const Queue = require('../models/Queue');
 const Appointment = require('../models/Appointment');
 const Business = require('../models/Business');
 const { getTodayRange, generateTokenNumber, calculateWaitTime } = require('../utils/helpers');
-const { notifyUser } = require('../services/notificationService');
+const { notifyUser, createInAppNotification } = require('../services/notificationService');
+const { emitToBusiness } = require('../socket/queueHandler');
 
 async function notifyUpcomingUsers(businessId, businessName, avgServiceTime, limit = 2) {
   const { start, end } = getTodayRange();
@@ -65,7 +66,7 @@ exports.getDashboard = async (req, res, next) => {
     const todayAppointments = await Appointment.find({
       business: business._id,
       date: { $gte: start, $lte: end },
-      status: { $in: ['confirmed', 'checked_in'] },
+      status: { $in: ['confirmed', 'check_in_requested', 'checked_in'] },
     })
       .populate('user', 'name email phone')
       .sort({ tokenNumber: 1 });
@@ -150,7 +151,7 @@ exports.skipCustomer = async (req, res, next) => {
     }
 
     if (queue.appointment) {
-      await Appointment.findByIdAndUpdate(queue.appointment, { status: 'cancelled' });
+      await Appointment.findByIdAndUpdate(queue.appointment, { status: 'skipped' });
     }
 
     const business = await Business.findById(queue.business).select('name avgServiceTime');
@@ -252,7 +253,7 @@ exports.addWalkIn = async (req, res, next) => {
   }
 };
 
-exports.businessCheckin = async (req, res, next) => {
+exports.approveCheckin = async (req, res, next) => {
   try {
     const business = await Business.findOne({ owner: req.user._id });
     if (!business) {
@@ -272,16 +273,22 @@ exports.businessCheckin = async (req, res, next) => {
     }
 
     if (appointment.status === 'cancelled') {
-      return res.status(400).json({ message: 'Cannot check in a cancelled appointment' });
+      return res.status(400).json({ message: 'Cannot approve a cancelled appointment' });
     }
     if (appointment.status === 'completed') {
       return res.status(400).json({ message: 'Appointment already completed' });
+    }
+    if (appointment.status === 'skipped') {
+      return res.status(400).json({ message: 'Appointment was skipped' });
     }
     if (appointment.status === 'checked_in') {
       const existingQueue = await Queue.findOne({ appointment: appointment._id });
       if (existingQueue) {
         return res.status(400).json({ message: 'Customer is already in the queue (Token ' + appointment.tokenNumber + ')' });
       }
+    }
+    if (appointment.status !== 'check_in_requested' && appointment.status !== 'confirmed') {
+      return res.status(400).json({ message: 'Cannot approve check-in for appointment in status: ' + appointment.status });
     }
 
     const existingQueue = await Queue.findOne({ appointment: appointment._id });
@@ -319,16 +326,64 @@ exports.businessCheckin = async (req, res, next) => {
       business,
       queue,
       appointment: appointment._id,
-      type: 'turn_coming',
+      type: 'appointment_checked_in',
       templateData: {
         businessName: business.name,
-        minutes: business.avgServiceTime || 5,
+        tokenNumber: appointment.tokenNumber,
+        peopleAhead: waitingCount,
+        waitTime: calculateWaitTime(waitingCount, business.avgServiceTime),
       },
     });
 
     emitToBusiness(business._id, 'queue-refresh', { refresh: true, timestamp: new Date() });
 
     res.json({ appointment, queue });
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.rejectCheckin = async (req, res, next) => {
+  try {
+    const business = await Business.findOne({ owner: req.user._id });
+    if (!business) {
+      return res.status(404).json({ message: 'Business not found' });
+    }
+
+    const appointment = await Appointment.findById(req.params.id);
+    if (!appointment) {
+      return res.status(404).json({ message: 'Appointment not found' });
+    }
+
+    if (appointment.business.toString() !== business._id.toString()) {
+      return res.status(403).json({ message: 'This appointment does not belong to your business' });
+    }
+
+    if (appointment.status !== 'check_in_requested') {
+      return res.status(400).json({ message: 'No pending check-in request for this appointment' });
+    }
+
+    appointment.status = 'confirmed';
+    appointment.checkInRequestedAt = undefined;
+    await appointment.save();
+
+    const customer = await User.findById(appointment.user).select('name');
+
+    await createInAppNotification({
+      user: { _id: appointment.user },
+      title: 'Check-in request declined',
+      message: `Your check-in request at ${business.name} was declined. Please try again when you arrive.`,
+      type: 'appointment',
+      data: {
+        business: business._id,
+        appointment: appointment._id,
+        type: 'check_in_rejected',
+      },
+    });
+
+    emitToBusiness(business._id, 'queue-refresh', { refresh: true, timestamp: new Date() });
+
+    res.json({ appointment, message: 'Check-in request rejected' });
   } catch (error) {
     next(error);
   }

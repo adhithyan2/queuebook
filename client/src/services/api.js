@@ -39,6 +39,7 @@ export const appointmentAPI = {
   getById: (id) => API.get(`/appointments/${id}`),
   cancel: (id) => API.put(`/appointments/${id}/cancel`),
   reschedule: (id, data) => API.put(`/appointments/${id}/reschedule`, data),
+  checkIn: (id) => API.put(`/appointments/${id}/checkin`),
 };
 
 export const queueAPI = {
@@ -57,6 +58,10 @@ export const customerAPI = {
   getBusinessPublic: (businessId) => API.get(`/customer/public/${businessId}`),
   verifyQueueToken: (queueId) => API.get(`/customer/verify/${queueId}`),
   updateProfile: (data) => API.put('/customer/profile', data),
+  getSlots: (params) => API.get('/customer/slots', { params }),
+  getBestTimes: (businessId) => API.get(`/customer/public/${businessId}`),
+  getCrowdAnalytics: (businessId) => API.get(`/customer/public/${businessId}`),
+  getExpectedQueue: (businessId, params) => API.get(`/customer/public/${businessId}`, { params }),
 };
 
 export const businessAPI = {
@@ -68,7 +73,8 @@ export const businessAPI = {
   skipCustomer: (id) => API.put(`/business/queue/${id}/skip`),
   completeAppointment: (id) => API.put(`/business/queue/${id}/complete`),
   addWalkIn: (data) => API.post('/business/queue/walkin', data),
-  checkinAppointment: (id) => API.put(`/business/appointment/${id}/checkin`),
+  approveCheckin: (id) => API.put(`/business/appointment/${id}/approve-checkin`),
+  rejectCheckin: (id) => API.put(`/business/appointment/${id}/reject-checkin`),
 };
 
 export const smartArrivalAPI = {

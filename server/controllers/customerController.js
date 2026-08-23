@@ -222,7 +222,7 @@ exports.getExploreBusinesses = async (req, res, next) => {
         const booked = await Appointment.countDocuments({
           business: b._id,
           date: { $gte: start, $lte: end },
-          status: { $in: ['pending', 'confirmed', 'checked_in'] },
+      status: { $in: ['pending', 'confirmed', 'check_in_requested', 'checked_in'] },
         });
         availableSlots = Math.max(0, totalSlots - booked);
       }

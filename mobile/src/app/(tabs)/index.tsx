@@ -51,15 +51,17 @@ export default function HomeScreen() {
   const activeQueue = dashboard?.activeQueue;
   const queueStatus = dashboard?.queueStatus;
   const upcomingAppointment = dashboard?.upcomingAppointment;
-  const canCheckin = upcomingAppointment && upcomingAppointment.status === 'confirmed';
+  const canCheckin = upcomingAppointment && (upcomingAppointment.status === 'confirmed' || upcomingAppointment.status === 'pending');
+  const isCheckinRequested = upcomingAppointment && upcomingAppointment.status === 'check_in_requested';
+  const isCheckedIn = upcomingAppointment && upcomingAppointment.status === 'checked_in';
 
   const handleCheckin = async () => {
     if (!upcomingAppointment) return;
     setCheckingIn(true);
     try {
-      await api.appointments.checkin(upcomingAppointment._id);
-      Alert.alert('Checked in', 'You are now in the queue. We will notify you when your turn is near.', [
-        { text: 'View Queue', onPress: () => router.push('/queue') },
+      const res = await api.appointments.checkin(upcomingAppointment._id);
+      Alert.alert('Check-in Requested', res.message || 'Your check-in request has been sent. Waiting for business approval.', [
+        { text: 'OK', onPress: () => load() },
       ]);
       await load();
     } catch (err: any) {
@@ -123,13 +125,28 @@ export default function HomeScreen() {
                 {upcomingAppointment.timeSlot} · {upcomingAppointment.date?.slice(0, 10)}
               </Text>
               <Text style={{ color: theme.textSecondary, fontSize: 12, marginTop: 4 }}>
-                Token: Q{upcomingAppointment.tokenNumber} · Status: {upcomingAppointment.status === 'checked_in' ? 'In Queue' : 'Booked'}
+                Token: Q{upcomingAppointment.tokenNumber} · Status: {upcomingAppointment.status === 'checked_in' ? 'In Queue' : upcomingAppointment.status === 'check_in_requested' ? 'Waiting for Approval' : 'Booked'}
               </Text>
               {canCheckin && !activeQueue && (
                 <Button
-                  title={checkingIn ? 'Checking in...' : 'Check In Now'}
+                  title={checkingIn ? 'Requesting…' : 'Check In Now'}
                   onPress={handleCheckin}
                   loading={checkingIn}
+                  style={{ marginTop: Spacing.two }}
+                />
+              )}
+              {isCheckinRequested && (
+                <View style={{ marginTop: Spacing.two, padding: Spacing.two, backgroundColor: '#FEF3C7', borderRadius: 8 }}>
+                  <Text style={{ color: '#92400E', fontSize: 13, fontWeight: '600', textAlign: 'center' }}>
+                    Waiting for business approval…
+                  </Text>
+                </View>
+              )}
+              {isCheckedIn && !activeQueue && (
+                <Button
+                  title="View Queue"
+                  variant="secondary"
+                  onPress={() => router.push('/queue')}
                   style={{ marginTop: Spacing.two }}
                 />
               )}

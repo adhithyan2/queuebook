@@ -65,12 +65,21 @@ export default function BusinessDashboardPage() {
     setAdding(false);
   };
 
-  const handleBusinessCheckin = async (id) => {
+  const handleApproveCheckin = async (id) => {
     try {
-      await businessAPI.checkinAppointment(id);
+      await businessAPI.approveCheckin(id);
       await refresh();
     } catch (e) {
-      alert(e.response?.data?.message || 'Check-in failed');
+      alert(e.response?.data?.message || 'Approval failed');
+    }
+  };
+
+  const handleRejectCheckin = async (id) => {
+    try {
+      await businessAPI.rejectCheckin(id);
+      await refresh();
+    } catch (e) {
+      alert(e.response?.data?.message || 'Rejection failed');
     }
   };
 
@@ -120,7 +129,8 @@ export default function BusinessDashboardPage() {
   const waiting = queue.filter(q => q.status === 'waiting');
   const completed = queue.filter(q => q.status === 'completed');
   const skipped = queue.filter(q => q.status === 'skipped');
-  const pendingCheckin = todayAppointments.filter(a => a.status === 'confirmed');
+  const pendingCheckin = todayAppointments.filter(a => a.status === 'check_in_requested');
+  const confirmedUpcoming = todayAppointments.filter(a => a.status === 'confirmed');
   const timer = useTimer(!!called);
   const notApproved = business?.approvalStatus === 'pending' || business?.approvalStatus === 'rejected';
 
@@ -318,10 +328,13 @@ export default function BusinessDashboardPage() {
       </div>
 
       {pendingCheckin.length > 0 && (
-        <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-100 dark:border-zinc-800 p-6 mb-5">
+        <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-amber-200 dark:border-amber-500/20 p-6 mb-5">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">Upcoming Appointments</h2>
-            <span className="text-[11px] font-semibold text-zinc-500 bg-zinc-100 dark:bg-zinc-800 px-2.5 py-1 rounded-full">{pendingCheckin.length} pending</span>
+            <div className="flex items-center gap-2">
+              <div className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
+              <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">Check-in Requests</h2>
+            </div>
+            <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 px-2.5 py-1 rounded-full">{pendingCheckin.length} pending</span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full">
@@ -334,7 +347,7 @@ export default function BusinessDashboardPage() {
               </thead>
               <tbody>
                 {pendingCheckin.map((item) => (
-                  <tr key={item._id} className="border-b border-zinc-50 dark:border-zinc-800/50 last:border-0 hover:bg-zinc-50/50 dark:hover:bg-zinc-800/30 transition-colors">
+                  <tr key={item._id} className="border-b border-zinc-50 dark:border-zinc-800/50 last:border-0 hover:bg-amber-50/30 dark:hover:bg-amber-500/5 transition-colors">
                     <td className="py-3"><span className="inline-flex items-center justify-center w-12 h-7 rounded-lg bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 text-[11px] font-bold">Q{String(item.tokenNumber).padStart(3, '0')}</span></td>
                     <td className="py-3">
                       <div className="flex items-center gap-2.5">
@@ -345,11 +358,53 @@ export default function BusinessDashboardPage() {
                     <td className="py-3 text-sm text-zinc-500 dark:text-zinc-400">{item.service || '—'}</td>
                     <td className="py-3 text-sm text-zinc-500 dark:text-zinc-400 font-mono">{item.timeSlot || '—'}</td>
                     <td className="py-3 text-right">
-                      <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} onClick={() => handleBusinessCheckin(item._id)} disabled={notApproved}
-                        className="px-3 py-1 text-[11px] font-semibold text-white bg-primary rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-40">
-                        Check In
-                      </motion.button>
+                      <div className="flex items-center justify-end gap-1.5">
+                        <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} onClick={() => handleApproveCheckin(item._id)} disabled={notApproved}
+                          className="px-3 py-1 text-[11px] font-semibold text-white bg-emerald-500 rounded-lg hover:bg-emerald-600 transition-colors disabled:opacity-40">
+                          Approve
+                        </motion.button>
+                        <button onClick={() => handleRejectCheckin(item._id)} disabled={notApproved}
+                          className="px-3 py-1 text-[11px] font-semibold text-red-500 bg-red-50 dark:bg-red-500/10 rounded-lg hover:bg-red-100 dark:hover:bg-red-500/20 transition-colors disabled:opacity-40">
+                          Reject
+                        </button>
+                      </div>
                     </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {confirmedUpcoming.length > 0 && (
+        <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-100 dark:border-zinc-800 p-6 mb-5">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">Upcoming Appointments</h2>
+            <span className="text-[11px] font-semibold text-zinc-500 bg-zinc-100 dark:bg-zinc-800 px-2.5 py-1 rounded-full">{confirmedUpcoming.length} booked</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead>
+                <tr className="border-b border-zinc-100 dark:border-zinc-800">
+                  {['Token', 'Customer', 'Service', 'Time', 'Status'].map(h => (
+                    <th key={h} className="text-left text-[10px] font-bold text-zinc-400 dark:text-zinc-500 pb-3 uppercase tracking-wider">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {confirmedUpcoming.map((item) => (
+                  <tr key={item._id} className="border-b border-zinc-50 dark:border-zinc-800/50 last:border-0 hover:bg-zinc-50/50 dark:hover:bg-zinc-800/30 transition-colors">
+                    <td className="py-3"><span className="inline-flex items-center justify-center w-12 h-7 rounded-lg bg-primary/10 text-primary text-[11px] font-bold">Q{String(item.tokenNumber).padStart(3, '0')}</span></td>
+                    <td className="py-3">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-7 h-7 rounded-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-[10px] font-bold text-zinc-500">{(item.user?.name || '?').charAt(0).toUpperCase()}</div>
+                        <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">{item.user?.name || 'Unknown'}</span>
+                      </div>
+                    </td>
+                    <td className="py-3 text-sm text-zinc-500 dark:text-zinc-400">{item.service || '—'}</td>
+                    <td className="py-3 text-sm text-zinc-500 dark:text-zinc-400 font-mono">{item.timeSlot || '—'}</td>
+                    <td className="py-3"><span className="text-[11px] font-semibold text-blue-600 bg-blue-50 dark:bg-blue-500/10 px-2 py-0.5 rounded-full">Booked</span></td>
                   </tr>
                 ))}
               </tbody>

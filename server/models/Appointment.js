@@ -9,9 +9,10 @@ const appointmentSchema = new mongoose.Schema({
   tokenNumber: { type: Number },
   status: {
     type: String,
-    enum: ['pending', 'confirmed', 'checked_in', 'completed', 'cancelled'],
+    enum: ['pending', 'confirmed', 'check_in_requested', 'checked_in', 'completed', 'cancelled', 'skipped'],
     default: 'pending',
   },
+  checkInRequestedAt: { type: Date },
   notes: { type: String, default: '' },
 }, { timestamps: true });
 

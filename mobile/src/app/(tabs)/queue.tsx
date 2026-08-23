@@ -126,14 +126,12 @@ export default function QueueScreen() {
     try {
       const res = await api.appointments.checkin(apptId);
       Alert.alert(
-        'Checked in',
-        res.late
-          ? `Your appointment time has passed, but you have been placed in the queue. Token Q${res.queue?.tokenNumber}. Please check in with the staff.`
-          : `You are now in the queue with token Q${res.queue?.tokenNumber}.`,
+        'Check-in Requested',
+        res.message || 'Your check-in request has been sent. Waiting for business approval.',
         [{ text: 'OK', onPress: () => load() }]
       );
     } catch (err: any) {
-      Alert.alert('Check-in failed', err?.message || 'Could not check in right now.');
+      Alert.alert('Check-in failed', err?.message || 'Could not send check-in request.');
     } finally {
       setCheckingIn(null);
     }
@@ -142,7 +140,7 @@ export default function QueueScreen() {
   const active = queues.find((q) => ['waiting', 'called'].includes(q.status));
   const past = queues.filter((q) => !['waiting', 'called'].includes(q.status));
   const scheduled = appointments.filter(
-    (a) => !a.queueEntryId && ['scheduled', 'pending', 'confirmed'].includes(a.status)
+    (a) => !a.queueEntryId && ['scheduled', 'pending', 'confirmed', 'check_in_requested'].includes(a.status)
   );
 
   return (
@@ -266,7 +264,7 @@ export default function QueueScreen() {
                       Expected service: {a.expectedStartTime} – {a.expectedEndTime}
                     </Text>
                   ) : null}
-                  <Text style={{ color: theme.textSecondary, fontSize: 12 }}>Status: Scheduled</Text>
+                  <Text style={{ color: theme.textSecondary, fontSize: 12 }}>Status: {a.status === 'check_in_requested' ? 'Waiting for Approval' : 'Scheduled'}</Text>
                   {pendingPay ? (
                     <Pressable onPress={() => router.push(`/appointment/${a._id}/pay`)}>
                       <Text style={{ color: theme.tint, fontSize: 12, fontWeight: '700', marginTop: 4 }}>
@@ -275,13 +273,21 @@ export default function QueueScreen() {
                     </Pressable>
                   ) : null}
                 </View>
-                <Button
-                  title="Check In"
-                  variant="secondary"
-                  loading={checkingIn === a._id}
-                  onPress={() => handleCheckIn(a._id)}
-                  style={{ marginTop: Spacing.two }}
-                />
+                {a.status === 'check_in_requested' ? (
+                  <View style={{ marginTop: Spacing.two, padding: Spacing.two, backgroundColor: '#FEF3C7', borderRadius: 8 }}>
+                    <Text style={{ color: '#92400E', fontSize: 13, fontWeight: '600', textAlign: 'center' }}>
+                      Waiting for Approval…
+                    </Text>
+                  </View>
+                ) : (
+                  <Button
+                    title="Check In"
+                    variant="secondary"
+                    loading={checkingIn === a._id}
+                    onPress={() => handleCheckIn(a._id)}
+                    style={{ marginTop: Spacing.two }}
+                  />
+                )}
               </Card>
             );
           })}

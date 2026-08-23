@@ -74,6 +74,10 @@ const getNextAvailableSlot = (open, close, interval = 30, nowMin = null, bookedS
 
 const escapeRegExp = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+const calculateWaitTime = (peopleAhead, avgServiceTime = 5) => {
+  return peopleAhead * avgServiceTime;
+};
+
 module.exports = {
   getTodayRange,
   generateTokenNumber,
@@ -84,4 +88,5 @@ module.exports = {
   generateTimeSlots,
   getNextAvailableSlot,
   escapeRegExp,
+  calculateWaitTime,
 };

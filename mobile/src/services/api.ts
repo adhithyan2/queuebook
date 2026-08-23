@@ -77,7 +77,7 @@ export const api = {
     create: (data: { business: string; service: string; date: string; timeSlot: string }) =>
       request('/appointments', { body: data }),
     getAll: () => request<{ appointments: any[] }>('/appointments'),
-    checkin: (id: string) => request<{ appointment: any; queue: any }>(`/appointments/${id}/checkin`, { method: 'PUT' }),
+    checkin: (id: string) => request<{ appointment: any; message?: string }>(`/appointments/${id}/checkin`, { method: 'PUT' }),
   },
 
   queue: {

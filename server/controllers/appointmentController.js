@@ -11,14 +11,9 @@ const CHECKIN_WINDOW_MINUTES = 15;
 exports.createAppointment = async (req, res, next) => {
   try {
     const { business, service, date, timeSlot, notes } = req.body;
-    const { start, end } = getTodayRange();
 
     const tokenNumber = await generateTokenNumber(Queue, business);
     const businessDoc = await Business.findById(business).select('name avgServiceTime owner');
-
-    const appointmentDate = new Date(date);
-    appointmentDate.setHours(0, 0, 0, 0);
-    const isToday = appointmentDate.getTime() === start.getTime();
 
     const appointment = await Appointment.create({
       user: req.user._id,
@@ -31,42 +26,17 @@ exports.createAppointment = async (req, res, next) => {
       tokenNumber,
     });
 
-    let queue = null;
-
-    if (isToday) {
-      const waitingCount = await Queue.countDocuments({
-        business,
-        queueDate: { $gte: start, $lte: end },
-        status: { $in: ['waiting', 'called'] },
-        tokenNumber: { $lt: tokenNumber },
-      });
-
-      queue = await Queue.create({
-        business,
-        user: req.user._id,
-        appointment: appointment._id,
-        tokenNumber,
-        queueDate: start,
-        status: 'waiting',
-        position: waitingCount + 1,
-        estimatedWaitTime: waitingCount * (businessDoc?.avgServiceTime || 5),
-      });
-
-      appointment.status = 'checked_in';
-      await appointment.save();
-    }
-
     await notifyUser({
       user: req.user,
       business: businessDoc,
-      queue,
+      queue: null,
       appointment: appointment._id,
       type: 'booking_confirmed',
       templateData: {
         businessName: businessDoc?.name || 'the business',
         tokenNumber,
-        peopleAhead: queue ? (queue.position - 1) : 0,
-        waitTime: queue ? queue.estimatedWaitTime : 0,
+        peopleAhead: 0,
+        waitTime: 0,
       },
     });
 
@@ -77,7 +47,6 @@ exports.createAppointment = async (req, res, next) => {
         message: `${req.user.name} booked ${service}${timeSlot ? ' at ' + timeSlot : ''} -- Token ${tokenNumber}`,
         type: 'appointment',
         data: {
-          queue: queue?._id,
           business: businessDoc._id,
           appointment: appointment._id,
           type: 'booking_confirmed',
@@ -87,10 +56,9 @@ exports.createAppointment = async (req, res, next) => {
         message: 'New booking received',
         timestamp: new Date(),
       });
-      emitToBusiness(businessDoc._id, 'queue-refresh', { refresh: true, timestamp: new Date() });
     }
 
-    res.status(201).json({ appointment, queue });
+    res.status(201).json({ appointment });
   } catch (error) {
     next(error);
   }
@@ -171,13 +139,13 @@ exports.rescheduleAppointment = async (req, res, next) => {
     if (!appointment) {
       return res.status(404).json({ message: 'Appointment not found' });
     }
-    if (['cancelled', 'completed', 'checked_in'].includes(appointment.status)) {
+    if (['cancelled', 'completed', 'checked_in', 'check_in_requested', 'skipped'].includes(appointment.status)) {
       return res.status(400).json({ message: 'Cannot reschedule a ' + appointment.status + ' appointment' });
     }
 
     const queue = await Queue.findOne({ appointment: appointment._id });
-    if (queue && queue.status === 'called') {
-      return res.status(400).json({ message: 'Cannot reschedule after you have been called' });
+    if (queue && ['waiting', 'called'].includes(queue.status)) {
+      return res.status(400).json({ message: 'Cannot reschedule while in the active queue' });
     }
 
     appointment.date = date || appointment.date;
@@ -230,11 +198,14 @@ exports.checkinAppointment = async (req, res, next) => {
     if (appointment.status === 'completed') {
       return res.status(400).json({ message: 'Appointment already completed' });
     }
+    if (appointment.status === 'skipped') {
+      return res.status(400).json({ message: 'This appointment was skipped' });
+    }
+    if (appointment.status === 'check_in_requested') {
+      return res.status(400).json({ message: 'Check-in request already sent. Waiting for business approval.' });
+    }
     if (appointment.status === 'checked_in') {
-      const existingQueue = await Queue.findOne({ appointment: appointment._id });
-      if (existingQueue) {
-        return res.status(400).json({ message: 'Already checked in' });
-      }
+      return res.status(400).json({ message: 'Already checked in' });
     }
 
     const { start, end } = getTodayRange();
@@ -264,64 +235,32 @@ exports.checkinAppointment = async (req, res, next) => {
       }
     }
 
-    const existingQueue = await Queue.findOne({ appointment: appointment._id });
-    if (existingQueue) {
-      return res.status(400).json({ message: 'Already checked in' });
-    }
-
-    const waitingCount = await Queue.countDocuments({
-      business: appointment.business._id,
-      queueDate: { $gte: start, $lte: end },
-      status: { $in: ['waiting', 'called'] },
-      tokenNumber: { $lt: appointment.tokenNumber },
-    });
-
-    const queue = await Queue.create({
-      business: appointment.business._id,
-      user: req.user._id,
-      appointment: appointment._id,
-      tokenNumber: appointment.tokenNumber,
-      queueDate: start,
-      status: 'waiting',
-      position: waitingCount + 1,
-      estimatedWaitTime: waitingCount * (appointment.business?.avgServiceTime || 5),
-    });
-
-    appointment.status = 'checked_in';
+    appointment.status = 'check_in_requested';
+    appointment.checkInRequestedAt = new Date();
     await appointment.save();
 
     const businessDoc = appointment.business;
 
-    await notifyUser({
-      user: req.user,
-      business: businessDoc,
-      queue,
-      appointment: appointment._id,
-      type: 'position_update',
-      templateData: {
-        businessName: businessDoc?.name || 'the business',
-        peopleAhead: waitingCount,
-        waitTime: waitingCount * (businessDoc?.avgServiceTime || 5),
-      },
-    });
-
     if (businessDoc?.owner) {
       await createInAppNotification({
         user: { _id: businessDoc.owner },
-        title: 'Customer checked in',
-        message: req.user.name + ' checked in (Token ' + appointment.tokenNumber + ')',
+        title: 'Check-in request',
+        message: req.user.name + ' requested check-in (Token ' + appointment.tokenNumber + ', ' + appointment.service + ')',
         type: 'appointment',
         data: {
-          queue: queue._id,
           business: businessDoc._id,
           appointment: appointment._id,
-          type: 'checked_in',
+          type: 'check_in_requested',
         },
+      });
+      emitToBusiness(businessDoc._id, 'booking-notification', {
+        message: 'New check-in request',
+        timestamp: new Date(),
       });
       emitToBusiness(businessDoc._id, 'queue-refresh', { refresh: true, timestamp: new Date() });
     }
 
-    res.json({ appointment, queue });
+    res.json({ appointment, message: 'Check-in request sent. Waiting for business approval.' });
   } catch (error) {
     next(error);
   }

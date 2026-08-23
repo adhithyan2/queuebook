@@ -12,6 +12,7 @@ const statusVariant = {
   confirmed: 'confirmed',
   pending: 'pending',
   scheduled: 'scheduled',
+  check_in_requested: 'check_in_requested',
   checked_in: 'checked_in',
   in_progress: 'in_progress',
   completed: 'completed',
@@ -24,6 +25,7 @@ const statusLabel = {
   in_progress: 'In Progress',
   no_show: 'No Show',
   scheduled: 'Scheduled',
+  check_in_requested: 'Approval Pending',
   checked_in: 'Checked In',
   skipped: 'Skipped',
 };
@@ -54,7 +56,7 @@ const AppointmentsPage = () => {
   };
 
   const filteredAppointments = appointments.filter((apt) => {
-    if (activeTab === 'Upcoming') return ['pending', 'confirmed', 'scheduled', 'checked_in', 'in_progress'].includes(apt.status);
+    if (activeTab === 'Upcoming') return ['pending', 'confirmed', 'check_in_requested', 'checked_in', 'in_progress'].includes(apt.status);
     if (activeTab === 'Past') return ['completed', 'cancelled', 'no_show', 'skipped'].includes(apt.status);
     return true;
   });
@@ -75,14 +77,10 @@ const AppointmentsPage = () => {
     setCheckingInId(id);
     try {
       const res = await appointmentAPI.checkIn(id);
-      alert(
-        res.data?.late
-          ? `Your appointment time has passed, but you have been placed in the queue. Token Q${res.data?.queue?.tokenNumber}. Please check in with the staff.`
-          : `You are now in the queue with token Q${res.data?.queue?.tokenNumber}.`
-      );
+      alert(res.data?.message || 'Check-in request sent. Waiting for business approval.');
       await fetchAppointments();
     } catch (error) {
-      alert(error.response?.data?.message || 'Could not check in right now.');
+      alert(error.response?.data?.message || 'Could not send check-in request.');
     }
     setCheckingInId(null);
   };
@@ -231,16 +229,29 @@ const AppointmentsPage = () => {
                     <HiOutlineCheckCircle className="w-3.5 h-3.5" /> In queue · Track
                   </a>
                 )}
-                {!appointment.queueEntryId && ['pending', 'confirmed', 'scheduled'].includes(appointment.status) && (
+                {appointment.status === 'checked_in' && (
+                  <a
+                    href="/customer/queue"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-semibold text-teal-700 dark:text-teal-400 bg-teal-50 dark:bg-teal-500/10 rounded-lg hover:bg-teal-100 dark:hover:bg-teal-500/20 transition-colors"
+                  >
+                    <HiOutlineCheckCircle className="w-3.5 h-3.5" /> Checked In · Track
+                  </a>
+                )}
+                {appointment.status === 'check_in_requested' && (
+                  <span className="inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 rounded-lg">
+                    <HiOutlineClock className="w-3.5 h-3.5" /> Waiting for Approval
+                  </span>
+                )}
+                {!appointment.queueEntryId && appointment.status === 'confirmed' && (
                   <button
                     onClick={() => handleCheckIn(appointment._id)}
                     disabled={checkingInId === appointment._id}
                     className="px-3 py-1.5 text-[11px] font-semibold text-white bg-primary rounded-lg hover:bg-primary/90 transition-colors flex items-center gap-1 disabled:opacity-50"
                   >
-                    <HiOutlineCheckCircle className="w-3.5 h-3.5" /> {checkingInId === appointment._id ? 'Checking in…' : 'Check in'}
+                    <HiOutlineCheckCircle className="w-3.5 h-3.5" /> {checkingInId === appointment._id ? 'Requesting…' : 'Check In'}
                   </button>
                 )}
-                {['pending', 'confirmed'].includes(appointment.status) && (
+                {['confirmed', 'check_in_requested'].includes(appointment.status) && (
                   <>
                     <button
                       onClick={() => openReschedule(appointment)}
