@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { HiOutlineCalendar, HiOutlineClock } from 'react-icons/hi';
 import { HiOutlineXMark, HiOutlineArrowPath, HiOutlineCreditCard, HiOutlineCheckCircle } from 'react-icons/hi2';
@@ -222,20 +223,20 @@ const AppointmentsPage = () => {
                 )}
                 <div className="flex-1" />
                 {appointment.status === 'checked_in' && appointment.queueEntryId && (
-                  <a
-                    href="/customer/queue"
+                  <Link
+                    to="/customer/queue"
                     className="inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-semibold text-teal-700 dark:text-teal-400 bg-teal-50 dark:bg-teal-500/10 rounded-lg hover:bg-teal-100 dark:hover:bg-teal-500/20 transition-colors"
                   >
                     <HiOutlineCheckCircle className="w-3.5 h-3.5" /> In queue · Track
-                  </a>
+                  </Link>
                 )}
                 {appointment.status === 'checked_in' && (
-                  <a
-                    href="/customer/queue"
+                  <Link
+                    to="/customer/queue"
                     className="inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-semibold text-teal-700 dark:text-teal-400 bg-teal-50 dark:bg-teal-500/10 rounded-lg hover:bg-teal-100 dark:hover:bg-teal-500/20 transition-colors"
                   >
                     <HiOutlineCheckCircle className="w-3.5 h-3.5" /> Checked In · Track
-                  </a>
+                  </Link>
                 )}
                 {appointment.status === 'check_in_requested' && (
                   <span className="inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 rounded-lg">
