@@ -12,6 +12,10 @@ exports.joinQueue = async (req, res, next) => {
     const { start, end } = getTodayRange();
 
     if (appointmentId) {
+      const appt = await Appointment.findById(appointmentId);
+      if (!appt || appt.user.toString() !== req.user._id.toString()) {
+        return res.status(403).json({ message: 'Not authorized for this appointment' });
+      }
       const existing = await Queue.findOne({
         appointment: appointmentId,
         status: { $in: ['waiting', 'called'] },
@@ -178,14 +182,16 @@ exports.getQueueScan = async (req, res, next) => {
 
 exports.leaveQueue = async (req, res, next) => {
   try {
-    const queue = await Queue.findByIdAndUpdate(
-      req.params.id,
-      { status: 'cancelled' },
-      { new: true }
-    );
+    const queue = await Queue.findById(req.params.id);
     if (!queue) {
       return res.status(404).json({ message: 'Queue not found' });
     }
+    if (queue.user?.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: 'Not authorized' });
+    }
+
+    queue.status = 'cancelled';
+    await queue.save();
 
     if (queue.appointment) {
       await Appointment.findByIdAndUpdate(queue.appointment, { status: 'cancelled' });

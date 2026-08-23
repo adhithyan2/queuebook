@@ -1,12 +1,52 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { HiOutlineCalendar, HiOutlineUsers, HiOutlineClock, HiOutlineLocationMarker, HiOutlineBell, HiOutlineStar, HiOutlineArrowRight, HiOutlineSearch, HiOutlineSparkles } from 'react-icons/hi';
+import { HiOutlineCalendar, HiOutlineUsers, HiOutlineClock, HiOutlineLocationMarker, HiOutlineBell, HiOutlineStar, HiOutlineArrowRight, HiOutlineSearch, HiOutlineSparkles, HiOutlineCheckCircle } from 'react-icons/hi';
 import { useAuth } from '../../context/AuthContext';
 import { appointmentAPI, customerAPI } from '../../services/api';
 import VerifiedBadge from '../../components/ui/VerifiedBadge';
 import SmartArrivalWidget from '../../components/dashboard/SmartArrivalWidget';
 import { CrowdLevelBadge, SourceNote } from '../../components/crowd/CrowdTiming';
+
+const ACCENT = '#6D5EF7';
+
+function JourneyBar({ currentStep }) {
+  const steps = [
+    { id: 'discover', label: 'Discover' },
+    { id: 'book', label: 'Book' },
+    { id: 'checkin', label: 'Check In' },
+    { id: 'queue', label: 'Queue' },
+    { id: 'complete', label: 'Done' },
+  ];
+  const idx = steps.findIndex((s) => s.id === currentStep);
+  return (
+    <div className="flex items-center gap-0 bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-100 dark:border-zinc-800 p-3 overflow-x-auto">
+      {steps.map((step, i) => (
+        <div key={step.id} className="flex items-center flex-shrink-0">
+          <div className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold transition-all ${
+            i <= idx
+              ? 'bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400'
+              : 'text-zinc-400 dark:text-zinc-600'
+          }`}>
+            <div className={`w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-bold ${
+              i < idx
+                ? 'bg-indigo-600 text-white'
+                : i === idx
+                  ? 'bg-indigo-600 text-white ring-2 ring-indigo-200 dark:ring-indigo-800'
+                  : 'bg-zinc-200 dark:bg-zinc-700 text-zinc-500 dark:text-zinc-400'
+            }`}>
+              {i < idx ? '✓' : i + 1}
+            </div>
+            {step.label}
+          </div>
+          {i < steps.length - 1 && (
+            <div className={`w-4 h-0.5 mx-0.5 flex-shrink-0 ${i < idx ? 'bg-indigo-300 dark:bg-indigo-600' : 'bg-zinc-200 dark:bg-zinc-700'}`} />
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 const DashboardPage = () => {
   const { user } = useAuth();
@@ -65,17 +105,24 @@ const DashboardPage = () => {
     navigate(`/customer/explore?service=${encodeURIComponent(value)}`);
   };
 
+  const appt = dashboard?.upcomingAppointment;
+
+  const getJourneyStep = () => {
+    if (!appt) return 'discover';
+    const status = appt.status;
+    if (status === 'completed') return 'complete';
+    if (['checked_in', 'called'].includes(status)) return 'queue';
+    if (status === 'check_in_requested') return 'queue';
+    if (appt.queueEntryId) return 'queue';
+    return 'book';
+  };
+
   const handleCheckIn = async () => {
     const appt = dashboard?.upcomingAppointment;
     if (!appt) return;
     setCheckingIn(true);
     try {
-      const res = await appointmentAPI.checkIn(appt._id);
-      alert(
-        res.data?.late
-          ? `Your appointment time has passed, but you have been placed in the queue. Token Q${res.data?.queue?.tokenNumber}. Please check in with the staff.`
-          : `You are now in the queue with token Q${res.data?.queue?.tokenNumber}.`
-      );
+      await appointmentAPI.checkIn(appt._id);
       await fetchDashboard();
     } catch (error) {
       alert(error.response?.data?.message || 'Could not check in right now.');
@@ -119,14 +166,30 @@ const DashboardPage = () => {
         </form>
       </div>
 
+      <JourneyBar currentStep={getJourneyStep()} />
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
           {dashboard?.upcomingAppointment && (
             <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-100 dark:border-zinc-800 p-6">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Upcoming Appointment</h2>
-                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-primary/10 text-primary">Today</span>
+                <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                  dashboard.upcomingAppointment.status === 'check_in_requested'
+                    ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400'
+                    : 'bg-primary/10 text-primary'
+                }`}>
+                  {dashboard.upcomingAppointment.status === 'check_in_requested' ? 'Approval Pending' : 'Today'}
+                </span>
               </div>
+              {dashboard.upcomingAppointment.status === 'check_in_requested' && (
+                <div className="mb-4 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-100 dark:border-amber-500/20 p-3 flex items-center gap-2">
+                  <HiOutlineClock className="w-4 h-4 text-amber-600 flex-shrink-0" />
+                  <p className="text-xs text-amber-700 dark:text-amber-400 font-medium">
+                    Waiting for business approval — they'll confirm your check-in shortly.
+                  </p>
+                </div>
+              )}
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 flex items-center gap-1">
@@ -166,7 +229,11 @@ const DashboardPage = () => {
                     </span>
                   </div>
                 </div>
-                {dashboard.upcomingAppointment.queueEntryId ? (
+                {dashboard.upcomingAppointment.status === 'check_in_requested' ? (
+                  <div className="text-sm font-medium text-amber-600 dark:text-amber-400">
+                    Awaiting approval
+                  </div>
+                ) : dashboard.upcomingAppointment.queueEntryId ? (
                   <Link
                     to="/customer/queue"
                     className="text-sm text-primary hover:text-primary/80 font-medium"
@@ -186,16 +253,26 @@ const DashboardPage = () => {
             </div>
           )}
 
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-4 gap-3">
             <Link
               to="/customer/explore"
               className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-100 dark:border-zinc-800 p-4 hover:border-primary/50 transition-colors"
             >
               <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center mb-3">
-                <HiOutlineCalendar className="w-5 h-5 text-primary" />
+                <HiOutlineSearch className="w-5 h-5 text-primary" />
               </div>
-              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Book</h3>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">Find & schedule</p>
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Discover</h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">Find services</p>
+            </Link>
+            <Link
+              to="/customer/explore"
+              className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-100 dark:border-zinc-800 p-4 hover:border-primary/50 transition-colors"
+            >
+              <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center mb-3">
+                <HiOutlineSparkles className="w-5 h-5 text-primary" />
+              </div>
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Compare</h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">Smart compare</p>
             </Link>
             <Link
               to="/customer/queue"
@@ -204,18 +281,18 @@ const DashboardPage = () => {
               <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center mb-3">
                 <HiOutlineUsers className="w-5 h-5 text-primary" />
               </div>
-              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Queue</h3>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">Track status</p>
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">My Queue</h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">Track position</p>
             </Link>
             <Link
-              to="/customer/nearby"
+              to="/customer/appointments"
               className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-100 dark:border-zinc-800 p-4 hover:border-primary/50 transition-colors"
             >
               <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center mb-3">
-                <HiOutlineLocationMarker className="w-5 h-5 text-primary" />
+                <HiOutlineCalendar className="w-5 h-5 text-primary" />
               </div>
-              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Nearby</h3>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">Find places</p>
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Appointments</h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">View all</p>
             </Link>
           </div>
 

@@ -40,6 +40,8 @@ export const appointmentAPI = {
   cancel: (id) => API.put(`/appointments/${id}/cancel`),
   reschedule: (id, data) => API.put(`/appointments/${id}/reschedule`, data),
   checkIn: (id) => API.put(`/appointments/${id}/checkin`),
+  getPayment: (id) => API.get(`/appointments/${id}/payment`),
+  pay: (id, data) => API.post(`/appointments/${id}/pay`, data),
 };
 
 export const queueAPI = {

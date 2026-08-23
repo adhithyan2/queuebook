@@ -282,6 +282,7 @@ export default function ExplorePage() {
   const [selectedId, setSelectedId] = useState(null);
   const [lastUpdated, setLastUpdated] = useState(null);
   const fetchRef = useRef(null);
+  const searchTimerRef = useRef(null);
 
   const selectedBusiness = useMemo(
     () => businesses.find((b) => b._id === selectedId) || null,
@@ -320,6 +321,10 @@ export default function ExplorePage() {
   useEffect(() => {
     fetchRef.current = fetchExplore;
   }, [fetchExplore]);
+
+  useEffect(() => {
+    return () => { if (searchTimerRef.current) clearTimeout(searchTimerRef.current); };
+  }, []);
 
   useEffect(() => {
     fetchExplore();
@@ -604,7 +609,12 @@ export default function ExplorePage() {
             type="text"
             placeholder="Search services or businesses…"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => {
+              const val = e.target.value;
+              setSearchQuery(val);
+              if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+              searchTimerRef.current = setTimeout(() => fetchRef.current?.(), 400);
+            }}
             className="w-full pl-10 pr-4 py-2.5 text-sm bg-white border border-zinc-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#6D5EF7]/40 focus:border-[#6D5EF7] shadow-sm"
           />
         </div>

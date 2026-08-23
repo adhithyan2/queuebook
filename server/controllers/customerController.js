@@ -4,7 +4,7 @@ const Business = require('../models/Business');
 const Notification = require('../models/Notification');
 const Review = require('../models/Review');
 const User = require('../models/User');
-const { getTodayRange } = require('../utils/helpers');
+const { getTodayRange, escapeRegExp } = require('../utils/helpers');
 
 function haversineDistance(lat1, lng1, lat2, lng2) {
   const R = 6371;
@@ -30,8 +30,11 @@ function timeToMinutes(timeStr) {
 
 exports.updateProfile = async (req, res, next) => {
   try {
-    const { name, phone, location } = req.body;
+    const { name, phone, location, vibrationPreference } = req.body;
     const updates = { name, phone, location };
+    if (typeof vibrationPreference === 'boolean') {
+      updates.vibrationPreference = vibrationPreference;
+    }
     if (phone && phone !== req.user.phone) {
       updates.phoneVerified = false;
       updates.phoneOtp = '';
@@ -119,7 +122,15 @@ exports.getNearbyBusinesses = async (req, res, next) => {
     const { category, search, lat, lng, radius } = req.query;
     const filter = { isActive: true, approvalStatus: 'approved' };
     if (category) filter.category = category;
-    if (search) filter.name = { $regex: search, $options: 'i' };
+    if (search) {
+      const escaped = escapeRegExp(search);
+      filter.$or = [
+        { name: { $regex: escaped, $options: 'i' } },
+        { category: { $regex: escaped, $options: 'i' } },
+        { 'services.name': { $regex: escaped, $options: 'i' } },
+        { description: { $regex: escaped, $options: 'i' } },
+      ];
+    }
 
     let businesses;
     if (lat && lng) {
@@ -151,7 +162,15 @@ exports.getExploreBusinesses = async (req, res, next) => {
     const { category, search, lat, lng, radius } = req.query;
     const filter = { isActive: true, approvalStatus: 'approved' };
     if (category && category !== 'all') filter.category = category;
-    if (search) filter.name = { $regex: search, $options: 'i' };
+    if (search) {
+      const escaped = escapeRegExp(search);
+      filter.$or = [
+        { name: { $regex: escaped, $options: 'i' } },
+        { category: { $regex: escaped, $options: 'i' } },
+        { 'services.name': { $regex: escaped, $options: 'i' } },
+        { description: { $regex: escaped, $options: 'i' } },
+      ];
+    }
 
     let businesses;
     if (lat && lng) {
@@ -398,14 +417,31 @@ exports.getSlots = async (req, res, next) => {
       return res.status(400).json({ message: 'business query parameter is required' });
     }
 
-    const businessDoc = await Business.findById(business).select('name timeSlots services avgServiceTime');
+    const businessDoc = await Business.findById(business).select('name timeSlots services avgServiceTime openingHours');
     if (!businessDoc) {
       return res.status(404).json({ message: 'Business not found' });
     }
 
-    const open = businessDoc.timeSlots?.open || '09:00';
-    const close = businessDoc.timeSlots?.close || '18:00';
-    const interval = businessDoc.timeSlots?.interval || 30;
+    const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+    const dateObj = new Date(date);
+    const dayOfWeek = dayNames[dateObj.getDay()];
+
+    let open = businessDoc.timeSlots?.open || '09:00';
+    let close = businessDoc.timeSlots?.close || '18:00';
+    let interval = businessDoc.timeSlots?.interval || 30;
+
+    if (Array.isArray(businessDoc.openingHours) && businessDoc.openingHours.length > 0) {
+      const todayHours = businessDoc.openingHours.find((h) => h.day === dayOfWeek);
+      if (todayHours) {
+        if (todayHours.closed) {
+          return res.json({ slots: [], service: service || null, date, interval });
+        }
+        if (todayHours.open && todayHours.close) {
+          open = todayHours.open;
+          close = todayHours.close;
+        }
+      }
+    }
 
     const serviceDoc = businessDoc.services?.find((s) => s.name === service);
     const serviceDuration = serviceDoc?.duration || interval;
@@ -418,7 +454,7 @@ exports.getSlots = async (req, res, next) => {
     const booked = await Appointment.find({
       business,
       date: { $gte: dayStart, $lte: dayEnd },
-      status: { $in: ['pending', 'confirmed', 'checked_in'] },
+      status: { $in: ['pending', 'confirmed', 'check_in_requested', 'checked_in'] },
     }).select('timeSlot');
 
     const bookedSlots = new Set(booked.map((a) => a.timeSlot));
@@ -428,8 +464,13 @@ exports.getSlots = async (req, res, next) => {
     const openMin = openH * 60 + openM;
     const closeMin = closeH * 60 + closeM;
 
+    const now = new Date();
+    const isToday = dayStart.getTime() <= now.getTime() && now.getTime() <= dayEnd.getTime();
+    const currentMinutes = now.getHours() * 60 + now.getMinutes();
+
     const slots = [];
     for (let m = openMin; m + serviceDuration <= closeMin; m += interval) {
+      if (isToday && m <= currentMinutes) continue;
       const h = Math.floor(m / 60);
       const min = m % 60;
       const slot = `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;

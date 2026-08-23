@@ -1,6 +1,7 @@
 const Queue = require('../models/Queue');
 const Appointment = require('../models/Appointment');
 const Business = require('../models/Business');
+const User = require('../models/User');
 const { getTodayRange, generateTokenNumber, calculateWaitTime } = require('../utils/helpers');
 const { notifyUser, createInAppNotification } = require('../services/notificationService');
 const { emitToBusiness } = require('../socket/queueHandler');
@@ -403,7 +404,7 @@ exports.getProfile = async (req, res, next) => {
 
 exports.createOrUpdateProfile = async (req, res, next) => {
   try {
-    const { name, description, category, address, phone, email, services, timeSlots, openingHours, avgServiceTime, location, queueSettings } = req.body;
+    const { name, description, category, address, phone, email, services, timeSlots, openingHours, avgServiceTime, location, queueSettings, payments, facilities, gallery, staff, appointmentSettings } = req.body;
 
     const derivedTimeSlots = Array.isArray(openingHours) && openingHours.length > 0
       ? (() => {
@@ -428,6 +429,11 @@ exports.createOrUpdateProfile = async (req, res, next) => {
       if (openingHours) business.openingHours = openingHours;
       if (location) business.location = location;
       if (queueSettings) business.queueSettings = { ...business.queueSettings, ...queueSettings };
+      if (payments) business.payments = { ...business.payments, ...payments };
+      if (facilities) business.facilities = facilities;
+      if (gallery) business.gallery = gallery;
+      if (staff) business.staff = staff;
+      if (appointmentSettings) business.appointmentSettings = { ...business.appointmentSettings, ...appointmentSettings };
       await business.save();
       return res.json({ business, message: 'Business updated' });
     }
@@ -441,6 +447,11 @@ exports.createOrUpdateProfile = async (req, res, next) => {
       avgServiceTime: avgServiceTime || 5,
       location: location || { type: 'Point', coordinates: [0, 0] },
       queueSettings: queueSettings || { tokenPrefix: 'Q', maxDailyTokens: 100, autoAssignToken: true, maxQueuePerCustomer: 1 },
+      payments: payments || { requirePayment: false, advanceAmount: 0, paymentMode: 'both', upiId: '', paymentQr: '' },
+      facilities: facilities || [],
+      gallery: gallery || [],
+      staff: staff || [],
+      appointmentSettings: appointmentSettings || {},
       approvalStatus: 'pending',
     });
 

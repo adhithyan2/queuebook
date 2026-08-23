@@ -68,8 +68,10 @@ export const api = {
       nearbyBusinesses: any[];
     }>('/customer/dashboard'),
 
-  nearby: () =>
-    request<{ businesses: any[] }>('/customer/explore'),
+  nearby: (params?: { search?: string }) => {
+    const qs = params?.search ? `?search=${encodeURIComponent(params.search)}` : '';
+    return request<{ businesses: any[] }>(`/customer/explore${qs}`);
+  },
 
   business: (id: string) => request<{ business: any; liveQueue: any }>(`/customer/public/${id}`),
 
@@ -78,6 +80,9 @@ export const api = {
       request('/appointments', { body: data }),
     getAll: () => request<{ appointments: any[] }>('/appointments'),
     checkin: (id: string) => request<{ appointment: any; message?: string }>(`/appointments/${id}/checkin`, { method: 'PUT' }),
+    payment: (id: string) => request<{ appointment: any; business: any }>(`/appointments/${id}/payment`),
+    pay: (id: string, data: { method: string; transactionId?: string }) =>
+      request<{ appointment: any; awaitingVerification?: boolean; message?: string }>(`/appointments/${id}/pay`, { body: data }),
   },
 
   queue: {
@@ -100,7 +105,7 @@ export const api = {
   },
 
   profile: {
-    update: (data: { name?: string; phone?: string }) =>
+    update: (data: { name?: string; phone?: string; vibrationPreference?: boolean }) =>
       request<{ user: User }>('/customer/profile', { method: 'PUT', body: data }),
   },
 
@@ -109,5 +114,7 @@ export const api = {
       request('/notifications/push-token', { body: { token, platform, deviceName: 'Mobile app' } }),
     unregister: (token: string) =>
       request('/notifications/push-token', { method: 'DELETE', body: { token } }),
+    testPush: () =>
+      request<{ sent: number; devices: number }>('/notifications/test-push', { body: {} }),
   },
 };

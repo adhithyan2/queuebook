@@ -6,12 +6,17 @@ const { notifyUser } = require('../services/notificationService');
 const { estimateWaitMinutes } = require('../services/etaService');
 const { emitToBusiness } = require('../socket/queueHandler');
 
-function paymentConfigView(business) {
+function paymentConfigView(business, servicePrice) {
   const payments = business.payments || {};
   const gatewayConfigured = Boolean(payments.upiId || payments.paymentQr);
+  let advanceAmount = Number(payments.advanceAmount) || 0;
+  if (payments.advanceType === 'percentage' && servicePrice > 0) {
+    advanceAmount = Math.round((servicePrice * advanceAmount) / 100);
+  }
   return {
     requirePayment: Boolean(payments.requirePayment),
-    advanceAmount: Number(payments.advanceAmount) || 0,
+    advanceType: payments.advanceType || 'fixed',
+    advanceAmount,
     paymentMode: payments.paymentMode || 'both',
     upiId: payments.upiId || '',
     paymentQr: payments.paymentQr || '',
@@ -136,11 +141,12 @@ exports.getAppointmentPayment = async (req, res, next) => {
         paymentTransactionId: appointment.paymentTransactionId || '',
         paymentInitiatedAt: appointment.paymentInitiatedAt || null,
         paidAt: appointment.paidAt || null,
+        tokenNumber: appointment.tokenNumber || null,
         servicePrice,
       },
       business: {
         name: business.name,
-        ...paymentConfigView(business),
+        ...paymentConfigView(business, servicePrice),
       },
     });
   } catch (error) {
@@ -173,7 +179,14 @@ exports.payAppointment = async (req, res, next) => {
       return res.status(400).json({ message: 'This business does not require an advance payment' });
     }
 
-    const advance = Number(business.payments.advanceAmount) || 0;
+    const matchedService = (business.services || []).find(
+      (s) => s && String(s.name).trim().toLowerCase() === String(appointment.service).trim().toLowerCase()
+    );
+    const servicePrice = matchedService && Number(matchedService.price) > 0 ? Number(matchedService.price) : 0;
+    let advance = Number(business.payments.advanceAmount) || 0;
+    if (business.payments.advanceType === 'percentage' && servicePrice > 0) {
+      advance = Math.round((servicePrice * advance) / 100);
+    }
 
     if (isOnlineMethod(method)) {
       appointment.paymentMethod = String(method).trim();
@@ -261,7 +274,14 @@ exports.verifyAppointmentPayment = async (req, res, next) => {
       return res.status(400).json({ message: 'Invalid payment status' });
     }
 
-    const advance = Number(business.payments?.advanceAmount) || 0;
+    const matchedService = (business.services || []).find(
+      (s) => s && String(s.name).trim().toLowerCase() === String(appointment.service).trim().toLowerCase()
+    );
+    const servicePrice = matchedService && Number(matchedService.price) > 0 ? Number(matchedService.price) : 0;
+    let advance = Number(business.payments?.advanceAmount) || 0;
+    if (business.payments?.advanceType === 'percentage' && servicePrice > 0) {
+      advance = Math.round((servicePrice * advance) / 100);
+    }
     appointment.paymentStatus = 'paid';
     appointment.amount = Number(appointment.amount) || advance;
     appointment.paidAt = new Date();

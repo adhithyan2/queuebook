@@ -65,7 +65,11 @@ export default function BookScreen() {
     setError('');
     setBooking(true);
     try {
-      await api.appointments.create({ business: id, service, date, timeSlot: time });
+      const res = await api.appointments.create({ business: id, service, date, timeSlot: time });
+      if (res.payment?.required) {
+        router.replace(`/appointment/${res.appointment._id}/pay`);
+        return;
+      }
       Alert.alert('Booking confirmed', 'You are now in the queue. We will notify you when your turn is near.', [
         {
           text: 'View Queue',

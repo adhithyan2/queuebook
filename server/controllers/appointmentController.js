@@ -13,7 +13,17 @@ exports.createAppointment = async (req, res, next) => {
     const { business, service, date, timeSlot, notes } = req.body;
 
     const tokenNumber = await generateTokenNumber(Queue, business);
-    const businessDoc = await Business.findById(business).select('name avgServiceTime owner');
+    const businessDoc = await Business.findById(business).select('name avgServiceTime owner payments services');
+
+    const requirePayment = Boolean(businessDoc?.payments?.requirePayment);
+    let advanceAmount = Number(businessDoc?.payments?.advanceAmount) || 0;
+    if (requirePayment && businessDoc.payments?.advanceType === 'percentage') {
+      const matchedService = (businessDoc.services || []).find(
+        (s) => String(s.name).trim().toLowerCase() === String(service).trim().toLowerCase()
+      );
+      const servicePrice = Number(matchedService?.price) || 0;
+      advanceAmount = Math.round((servicePrice * advanceAmount) / 100);
+    }
 
     const appointment = await Appointment.create({
       user: req.user._id,
@@ -24,6 +34,8 @@ exports.createAppointment = async (req, res, next) => {
       notes,
       status: 'confirmed',
       tokenNumber,
+      advanceAmount,
+      amount: advanceAmount,
     });
 
     await notifyUser({
@@ -58,7 +70,16 @@ exports.createAppointment = async (req, res, next) => {
       });
     }
 
-    res.status(201).json({ appointment });
+    res.status(201).json({
+      appointment,
+      payment: {
+        required: requirePayment,
+        advanceAmount,
+        paymentMode: businessDoc?.payments?.paymentMode || 'both',
+        upiId: businessDoc?.payments?.upiId || '',
+        paymentQr: businessDoc?.payments?.paymentQr || '',
+      },
+    });
   } catch (error) {
     next(error);
   }
@@ -82,6 +103,12 @@ exports.getAppointment = async (req, res, next) => {
       .populate('user', 'name email');
     if (!appointment) {
       return res.status(404).json({ message: 'Appointment not found' });
+    }
+    const isOwner = appointment.user?._id?.toString() === req.user._id.toString();
+    const isBusinessOwner = req.user.role === 'business' &&
+      (await Business.exists({ _id: appointment.business, owner: req.user._id }));
+    if (!isOwner && !isBusinessOwner && req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Not authorized' });
     }
     res.json({ appointment });
   } catch (error) {
@@ -139,6 +166,10 @@ exports.rescheduleAppointment = async (req, res, next) => {
     if (!appointment) {
       return res.status(404).json({ message: 'Appointment not found' });
     }
+    const isOwner = appointment.user.toString() === req.user._id.toString();
+    if (!isOwner) {
+      return res.status(403).json({ message: 'Not authorized' });
+    }
     if (['cancelled', 'completed', 'checked_in', 'check_in_requested', 'skipped'].includes(appointment.status)) {
       return res.status(400).json({ message: 'Cannot reschedule a ' + appointment.status + ' appointment' });
     }
@@ -154,10 +185,19 @@ exports.rescheduleAppointment = async (req, res, next) => {
     await appointment.save();
 
     if (queue && ['waiting', 'completed'].includes(queue.status)) {
-      queue.queueDate = getTodayRange().start;
-      queue.status = 'waiting';
-      queue.calledAt = undefined;
-      await queue.save();
+      const { start: todayStart } = getTodayRange();
+      const newDateObj = new Date(date || appointment.date);
+      newDateObj.setHours(0, 0, 0, 0);
+      const isReschedulingToToday = newDateObj.getTime() === todayStart.getTime();
+      if (isReschedulingToToday) {
+        queue.queueDate = todayStart;
+        queue.status = 'waiting';
+        queue.calledAt = undefined;
+        await queue.save();
+      } else {
+        queue.status = 'cancelled';
+        await queue.save();
+      }
     }
 
     const businessDoc = await Business.findById(appointment.business).select('name');

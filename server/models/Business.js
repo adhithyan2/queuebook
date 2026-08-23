@@ -56,6 +56,7 @@ const businessSchema = new mongoose.Schema({
     price: { type: Number, default: 0 },
     isAvailable: { type: Boolean, default: true },
     description: { type: String, default: '' },
+    staff: [{ type: String, default: '' }],
   }],
   timeSlots: { open: String, close: String, interval: { type: Number, default: 30 } },
   openingHours: [{
@@ -69,6 +70,7 @@ const businessSchema = new mongoose.Schema({
   payments: {
     requirePayment: { type: Boolean, default: false },
     advanceAmount: { type: Number, default: 0 },
+    advanceType: { type: String, enum: ['fixed', 'percentage'], default: 'fixed' },
     paymentMode: {
       type: String,
       enum: ['online', 'pay_at_business', 'both'],
@@ -89,6 +91,14 @@ const businessSchema = new mongoose.Schema({
     advanceBookingEnabled: { type: Boolean, default: true },
     maxAdvanceBookingDays: { type: Number, default: 30 },
   },
+  facilities: [{
+    type: String,
+    trim: true,
+  }],
+  gallery: [{
+    url: { type: String, default: '' },
+    caption: { type: String, default: '' },
+  }],
   rating: { type: Number },
   isActive: { type: Boolean, default: true },
   businessStatus: {

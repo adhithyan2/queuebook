@@ -195,7 +195,7 @@ const BookPage = () => {
         staff: staff === 'any' ? undefined : staff,
         bookingType: 'advance',
       });
-      if (res.data.paymentRequired) {
+      if (res.data.payment?.required) {
         navigate(`/customer/appointments/${res.data.appointment._id}/pay`);
         return;
       }
